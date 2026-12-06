@@ -1,0 +1,456 @@
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>3D Face Scanner</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: black;
+            overflow: hidden;
+        }
+
+        #video {
+            position: fixed;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+
+        #canvas {
+            position: fixed;
+            width: 100vw;
+            height: 100vh;
+            top: 0;
+            left: 0;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 2;
+            pointer-events: none;
+        }
+
+        #status {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: #00ff66;
+            font-family: Arial;
+            font-size: 18px;
+            z-index: 10;
+        }
+
+        #start {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+
+            padding: 15px 30px;
+
+            background: black;
+            color: #00ff66;
+
+            border: 2px solid #00ff66;
+            border-radius: 30px;
+
+            font-size: 18px;
+            z-index: 20;
+            cursor: pointer;
+        }
+    </style>
+</head>
+
+<body>
+
+<video id="video" autoplay muted playsinline></video>
+
+<canvas id="canvas"></canvas>
+
+<div id="status">
+    Camera ready
+</div>
+
+<button id="start">
+    Start Camera
+</button>
+
+
+<script type="module">
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const status = document.getElementById("status");
+    const button = document.getElementById("start");
+
+    let faceLandmarker = null;
+    let lastVideoTime = -1;
+
+
+    // ==========================================
+    // CAMERA
+    // ==========================================
+
+    async function startCamera() {
+
+        try {
+
+            status.innerText = "Starting camera...";
+
+            const stream =
+                await navigator.mediaDevices.getUserMedia({
+                    video: true,
+                    audio: false
+                });
+
+            video.srcObject = stream;
+
+            await video.play();
+
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+
+            button.style.display = "none";
+
+            status.innerText =
+                "Camera ON - Loading scanner...";
+
+            await loadFaceScanner();
+
+        }
+
+        catch (error) {
+
+            console.error(error);
+
+            status.innerText =
+                "Camera Error";
+
+            alert(error.message);
+        }
+    }
+
+
+    button.onclick = startCamera;
+
+
+    // ==========================================
+    // LOAD MEDIAPIPE
+    // ==========================================
+
+    async function loadFaceScanner() {
+
+        try {
+
+            status.innerText =
+                "Loading MediaPipe...";
+
+
+            // Current MediaPipe package
+
+            const {
+                FaceLandmarker,
+                FilesetResolver
+            } = await import(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1"
+            );
+
+
+            status.innerText =
+                "Loading Face Model...";
+
+
+            // WASM
+
+            const vision =
+                await FilesetResolver.forVisionTasks(
+                    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.0.1/wasm"
+                );
+
+
+            // FACE MODEL
+
+            faceLandmarker =
+                await FaceLandmarker.createFromModelPath(
+
+                    vision,
+
+                    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+
+                );
+
+
+            // Set options
+
+            await faceLandmarker.setOptions({
+
+                runningMode: "VIDEO",
+
+                numFaces: 1
+
+            });
+
+
+            status.innerText =
+                "3D FACE SCANNER ✓";
+
+
+            detectFace();
+
+        }
+
+        catch (error) {
+
+            console.error(
+                "FACE SCANNER ERROR:",
+                error
+            );
+
+            status.innerText =
+                "Face Scanner Error";
+
+            alert(
+                "FACE SCANNER ERROR:\n\n" +
+                error.message
+            );
+
+        }
+    }
+
+
+
+    // ==========================================
+    // FACE DETECTION
+    // ==========================================
+
+    function detectFace() {
+
+        if (!faceLandmarker) {
+
+            requestAnimationFrame(detectFace);
+
+            return;
+        }
+
+
+        if (
+            video.currentTime !==
+            lastVideoTime
+        ) {
+
+            lastVideoTime =
+                video.currentTime;
+
+
+            const result =
+                faceLandmarker.detectForVideo(
+                    video,
+                    performance.now()
+                );
+
+
+            ctx.clearRect(
+                0,
+                0,
+                canvas.width,
+                canvas.height
+            );
+
+
+            if (
+                result.faceLandmarks &&
+                result.faceLandmarks.length > 0
+            ) {
+
+                drawMesh(
+                    result.faceLandmarks[0]
+                );
+
+            }
+
+        }
+
+
+        requestAnimationFrame(
+            detectFace
+        );
+    }
+
+
+
+    // ==========================================
+    // 3D STYLE FACE MESH
+    // ==========================================
+
+    function drawMesh(face) {
+
+        ctx.save();
+
+        ctx.strokeStyle =
+            "#00ff66";
+
+        ctx.fillStyle =
+            "#00ff66";
+
+        ctx.lineWidth = 1;
+
+        ctx.shadowColor =
+            "#00ff66";
+
+        ctx.shadowBlur = 8;
+
+
+        // Face connections
+
+        const connections = [
+
+            // forehead
+            [10,338],
+            [338,297],
+            [297,332],
+            [332,284],
+            [284,251],
+
+            [10,109],
+            [109,67],
+            [67,103],
+            [103,54],
+
+            // left eye
+            [33,7],
+            [7,163],
+            [163,144],
+            [144,145],
+            [145,153],
+
+            // right eye
+            [263,249],
+            [249,390],
+            [390,373],
+            [373,374],
+            [374,380],
+
+            // nose
+            [168,6],
+            [6,197],
+            [197,195],
+            [195,5],
+            [5,4],
+
+            [1,2],
+            [2,98],
+            [98,327],
+            [327,326],
+
+            // left cheek
+            [234,93],
+            [93,132],
+            [132,58],
+            [58,172],
+            [172,150],
+
+            // right cheek
+            [454,323],
+            [323,361],
+            [361,288],
+            [288,397],
+            [397,379],
+
+            // mouth
+            [61,146],
+            [146,91],
+            [91,181],
+            [181,84],
+
+            [291,375],
+            [375,405],
+            [405,321],
+
+            // jaw
+            [172,150],
+            [150,149],
+            [149,176],
+            [176,148],
+
+            [397,379],
+            [379,400],
+            [400,377],
+
+            // extra 3D lines
+            [10,234],
+            [234,132],
+            [10,454],
+            [454,361],
+
+            [61,91],
+            [91,84],
+
+            [291,405],
+            [405,321]
+        ];
+
+
+        // Draw mesh lines
+
+        for (
+            const pair of connections
+        ) {
+
+            const p1 = face[pair[0]];
+            const p2 = face[pair[1]];
+
+            if (!p1 || !p2)
+                continue;
+
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                p1.x * canvas.width,
+                p1.y * canvas.height
+            );
+
+            ctx.lineTo(
+                p2.x * canvas.width,
+                p2.y * canvas.height
+            );
+
+            ctx.stroke();
+        }
+
+
+        // Draw points
+
+        ctx.shadowBlur = 12;
+
+        for (const p of face) {
+
+            ctx.beginPath();
+
+            ctx.arc(
+                p.x * canvas.width,
+                p.y * canvas.height,
+                1.3,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+        }
+
+
+        ctx.restore();
+    }
+
+</script>
+
+</body>
+</html>
